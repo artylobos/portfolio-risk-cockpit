@@ -96,8 +96,12 @@ def build_decision_readout(
 
     summary = simple_summary(overall, risk_level, macro_backdrop, context, indicators)
     summary.insert(1, thesis.trade_judgment)
+    overlay_summary = _thesis_overlay_summary(thesis)
+    if overlay_summary:
+        summary.insert(2, overlay_summary)
     matters = what_matters(indicators, context, earnings_risk, macro_backdrop)
     matters.append(f"THESIS: {thesis.recommendation}; preferred vehicle: {thesis.preferred_vehicle}.")
+    matters.extend(_thesis_overlay_matters(thesis))
     changes_view = what_changes_view(indicators, context, macro_backdrop)
     if thesis.invalidation:
         changes_view.insert(0, thesis.invalidation)
@@ -107,6 +111,7 @@ def build_decision_readout(
     operator_view["Thesis read"] = thesis.trade_judgment
     operator_view["Preferred vehicle"] = thesis.preferred_vehicle
     operator_view["What proves it wrong"] = thesis.invalidation
+    operator_view.update(_thesis_overlay_operator_view(thesis))
 
     return ResearchDecisionReadout(
         technical_score=technical_score,
@@ -140,6 +145,78 @@ def build_decision_readout(
         top_things=top_things,
         operator_view=operator_view,
     )
+
+
+def _thesis_overlay_summary(thesis: ThesisReadout) -> str:
+    ev = thesis.expected_value
+    confidence = thesis.data_confidence
+    sizing = thesis.position_sizing
+    pieces: list[str] = []
+    if ev is not None:
+        pieces.append(
+            f"EV {ev.label}: {ev.expected_value:+.2f}/share ({ev.expected_value_pct:+.2f}%), "
+            f"win {ev.win_probability:.1f}%"
+        )
+    if confidence is not None:
+        pieces.append(f"data confidence {confidence.grade} ({confidence.score:.0f}/100)")
+    if sizing is not None:
+        pieces.append(f"model size {sizing.target_shares} shares, risk {_cash(sizing.risk_dollars)}")
+    if thesis.regime and thesis.regime != "unknown":
+        pieces.append(f"regime {thesis.regime}")
+    return "; ".join(pieces)
+
+
+def _thesis_overlay_matters(thesis: ThesisReadout) -> list[str]:
+    matters: list[str] = []
+    ev = thesis.expected_value
+    if ev is not None:
+        matters.append(
+            f"EXPECTED VALUE: {ev.label}; reward {_cash(ev.reward_per_share)} vs risk {_cash(ev.risk_per_share)} per share."
+        )
+    sizing = thesis.position_sizing
+    if sizing is not None:
+        matters.append(
+            f"POSITION SIZE: {sizing.target_shares} shares max, {sizing.portfolio_weight:.1%} model weight, risk {_cash(sizing.risk_dollars)}."
+        )
+    confidence = thesis.data_confidence
+    if confidence is not None and confidence.missing:
+        matters.append(f"DATA CONFIDENCE: {confidence.grade}; missing {', '.join(confidence.missing[:3])}.")
+    if thesis.evidence_votes:
+        top = sorted(thesis.evidence_votes, key=lambda vote: abs(vote.score * vote.weight), reverse=True)[:3]
+        matters.append("EVIDENCE VOTES: " + "; ".join(f"{vote.name} {vote.score:+.0f} ({vote.direction.lower()})" for vote in top) + ".")
+    return matters
+
+
+def _thesis_overlay_operator_view(thesis: ThesisReadout) -> dict[str, str]:
+    rows: dict[str, str] = {}
+    ev = thesis.expected_value
+    if ev is not None:
+        rows["Expected Value"] = (
+            f"{ev.label}; {ev.expected_value:+.2f}/share ({ev.expected_value_pct:+.2f}%), "
+            f"win {ev.win_probability:.1f}%, reward/risk {_cash(ev.reward_per_share)}/{_cash(ev.risk_per_share)}"
+        )
+    confidence = thesis.data_confidence
+    if confidence is not None:
+        missing = f"; missing {', '.join(confidence.missing[:2])}" if confidence.missing else ""
+        rows["Data Confidence"] = f"{confidence.grade} ({confidence.score:.0f}/100){missing}"
+    sizing = thesis.position_sizing
+    if sizing is not None:
+        rows["Position Size"] = (
+            f"{sizing.target_shares} shares, max notional {_cash(sizing.max_notional)}, "
+            f"risk {_cash(sizing.risk_dollars)}"
+        )
+    if thesis.regime and thesis.regime != "unknown":
+        rows["Regime"] = thesis.regime
+    if thesis.evidence_votes:
+        top = sorted(thesis.evidence_votes, key=lambda vote: abs(vote.score * vote.weight), reverse=True)[:2]
+        rows["Top Evidence Votes"] = "; ".join(f"{vote.name} {vote.score:+.0f}" for vote in top)
+    return rows
+
+
+def _cash(value: float | None) -> str:
+    if value is None:
+        return "--"
+    return f"${value:,.2f}"
 
 
 def score_technicals(indicators: AdvancedIndicatorSnapshot) -> float:

@@ -271,6 +271,11 @@ class ResearchWorkspaceInsightTests(unittest.TestCase):
         self.assertNotEqual(decision.action_bias.label, "Avoid")
         self.assertIn("Bearish tape, but constructive pullback candidate", decision.thesis.trade_judgment)
         self.assertEqual(len(decision.thesis.forecast), 4)
+        self.assertIn("Expected Value", decision.operator_view)
+        self.assertIn("Data Confidence", decision.operator_view)
+        self.assertIn("Position Size", decision.operator_view)
+        self.assertTrue(any("EV " in line for line in decision.summary))
+        self.assertTrue(any(line.startswith("EVIDENCE VOTES:") for line in decision.matters))
 
     def test_thesis_read_rejects_broken_support_and_weak_fundamentals(self) -> None:
         decision = build_decision_readout(
